@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Auth from './Auth';
 import { supabase } from './lib/supabase';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -71,6 +71,32 @@ const emptyMaterialForm = {
   description: '',
   url: ''
 };
+const READMATE_AVATAR_IMAGES = {
+  'corporate-male': corporateMaleAvatar,
+  'corporate-female': corporateFemaleAvatar,
+  'casual-male': casualMaleAvatar,
+  'casual-female': casualFemaleAvatar
+};
+
+function UserAvatar({ avatarId, fallback, alt = 'User avatar' }) {
+  const avatarImage = READMATE_AVATAR_IMAGES[avatarId];
+
+  return avatarImage ? (
+    <img
+      src={avatarImage}
+      alt={alt}
+      style={{
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
+        borderRadius: '50%',
+        display: 'block'
+      }}
+    />
+  ) : (
+    fallback
+  );
+}
 
 
 function App() {
@@ -81,6 +107,24 @@ function App() {
   const [loggingOut, setLoggingOut] = useState(false);
 
   const [active, setActive] = useState('home');
+  const notificationRef = useRef(null);
+
+useEffect(() => {
+  const handleOutsideClick = (event) => {
+    if (
+      notificationRef.current &&
+      !notificationRef.current.contains(event.target)
+    ) {
+      setShowNotifications(false);
+    }
+  };
+
+  document.addEventListener('mousedown', handleOutsideClick);
+
+  return () => {
+    document.removeEventListener('mousedown', handleOutsideClick);
+  };
+}, []);
 
   // Live clock
   useEffect(() => {
@@ -112,7 +156,6 @@ function App() {
   const [editingMaterial, setEditingMaterial] = useState(null);
   const [materialForm, setMaterialForm] = useState(emptyMaterialForm);
 
-  // Reading buddy state
  // Reading buddy state
 const [myProfile, setMyProfile] = useState(null);
 const [buddySearch, setBuddySearch] = useState('');
@@ -124,6 +167,21 @@ const [outgoingRequests, setOutgoingRequests] = useState([]);
 
 const [connectedBuddy, setConnectedBuddy] = useState(null);
 const [connectedBuddies, setConnectedBuddies] = useState([]);
+const [selectedBuddyId, setSelectedBuddyId] = useState('');
+useEffect(() => {
+  if (!connectedBuddies.length) {
+    setSelectedBuddyId('');
+    return;
+  }
+
+  const stillConnected = connectedBuddies.some(
+    buddy => buddy.profile?.id === selectedBuddyId
+  );
+
+  if (!stillConnected) {
+    setSelectedBuddyId(connectedBuddies[0].profile?.id || '');
+  }
+}, [connectedBuddies, selectedBuddyId]);
 
 const [buddyLoading, setBuddyLoading] = useState(false);
 const [buddyActionLoading, setBuddyActionLoading] = useState('');
@@ -152,38 +210,23 @@ function ProfileAvatar({
   className = 'partner-avatar',
   alt = 'User avatar'
 }) {
-  const image = avatarImages[avatarId];
+   const image = avatarImages[avatarId];
 
-  return (
-    <div className={className}>
-      {image ? (
-        <img
-          src={image}
-          alt={alt}
-          className="profile-avatar-image"
-        />
-      ) : (
-        fallback
-      )}
-    </div>
-  );
-}
-
-function ProfileAvatar({ avatarId, fallback = 'R', className = 'partner-avatar', alt = 'User avatar' }) {
-  const image = avatarImages[avatarId];
-
-  return (
-    <div className={className}>
-      {image ? (
-        <img
-          src={image}
-          alt={alt}
-          className="profile-avatar-image"
-        />
-      ) : (
-        fallback
-      )}
-    </div>
+  return image ? (
+    <img
+      src={image}
+      alt={alt}
+      className="profile-avatar-image"
+      style={{
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
+        borderRadius: '50%',
+        display: 'block'
+      }}
+    />
+  ) : (
+    fallback
   );
 }
 
@@ -212,14 +255,23 @@ function ProfileAvatar({ avatarId, fallback = 'R', className = 'partner-avatar',
     loadMyProfile();
   }, [user?.id]);
 
-  // Course form state
-  const [courseForm, setCourseForm] = useState({
-    title: '',
-    author: '',
-    chapter: '',
-    progress: 0,
-    color: 'cover-lilac'
-  });
+ // Smart reading progress form state
+const [courseForm, setCourseForm] = useState({
+  title: '',
+  author: '',
+  chapter: '',
+  progress: 0,
+  color: 'cover-lilac',
+
+  resource_type: 'book',
+  progress_unit: 'pages',
+  current_position: 0,
+  total_units: '',
+  current_duration_minutes: 0,
+  total_duration_minutes: '',
+  tracking_mode: 'manual',
+  resource_url: ''
+});
 
   // Notes and general form state
   const [showNote, setShowNote] = useState(false);
@@ -475,14 +527,16 @@ const [conversationsLoading, setConversationsLoading] = useState(false);
     let mounted = true;
 
     const loadBuddyData = async () => {
-      if (!user?.id) {
-        setMyProfile(null);
-        setBuddyRequests([]);
-        setIncomingRequests([]);
-        setOutgoingRequests([]);
-        setConnectedBuddy(null);
-        return;
-      }
+  if (!user?.id) {
+    setMyProfile(null);
+    setBuddyRequests([]);
+    setIncomingRequests([]);
+    setOutgoingRequests([]);
+    setConnectedBuddy(null);
+    setConnectedBuddies([]);
+    setSelectedBuddyId('');
+    return;
+  }
 
       setBuddyLoading(true);
 
@@ -557,7 +611,8 @@ const [conversationsLoading, setConversationsLoading] = useState(false);
           ]
         }));
 
-        if (mounted) {
+                if (mounted) {
+setBuddyRequests(allRequests);
          setConnectedBuddies(enrichedAccepted);
 setConnectedBuddy(enrichedAccepted[0] || null);
 
@@ -679,8 +734,17 @@ setOutgoingRequests(enrichedOutgoing);
       profile: byId[r.recipient_id]
     })));
 
-    setConnectedBuddies(accepted);
-    setConnectedBuddy(accepted[0] || null);
+    const enrichedAccepted = accepted.map(request => ({
+  ...request,
+  profile: byId[
+    request.requester_id === user.id
+      ? request.recipient_id
+      : request.requester_id
+  ]
+}));
+
+setConnectedBuddies(enrichedAccepted);
+setConnectedBuddy(enrichedAccepted[0] || null);
   };
 
   // Send a buddy request
@@ -782,7 +846,8 @@ setOutgoingRequests(enrichedOutgoing);
       return;
     }
 
-    const buddyId = connectedBuddy?.profile?.id;
+   const buddyId =
+  selectedBuddyId || connectedBuddy?.profile?.id;
     let mounted = true;
 
     const loadUnreadCount = async () => {
@@ -893,11 +958,12 @@ setOutgoingRequests(enrichedOutgoing);
       mounted = false;
       supabase.removeChannel(channel);
     };
-  }, [user?.id, connectedBuddy?.profile?.id, active]);
+ }, [user?.id, selectedBuddyId, connectedBuddy?.profile?.id, active]);
 
   // Send a private message
   const sendMessage = async () => {
-    const buddyId = connectedBuddy?.profile?.id;
+   const buddyId =
+  selectedBuddyId || connectedBuddy?.profile?.id;
     const body = messageText.trim();
 
     if (!user?.id || !buddyId || !body || messageSending) return;
@@ -1145,153 +1211,242 @@ setOutgoingRequests(enrichedOutgoing);
     }
   };
 
-  const openNewCourse = () => {
+ const openNewCourse = () => {
+  setEditingCourse(null);
+
+  setCourseForm({
+    title: '',
+    author: '',
+    chapter: '',
+    progress: 0,
+    color: 'cover-lilac',
+    resource_type: 'book',
+    progress_unit: 'pages',
+    current_position: 0,
+    total_units: '',
+    current_duration_minutes: 0,
+    total_duration_minutes: '',
+    tracking_mode: 'manual',
+    resource_url: ''
+  });
+
+  setShowAdd(false);
+  setShowCourseForm(true);
+};
+
+ const handleEditCourse = (course) => {
+  setEditingCourse(course);
+
+  setCourseForm({
+    title: course.title || '',
+    author: course.author || '',
+    chapter: course.chapter || '',
+    progress: course.progress ?? 0,
+    color: course.color || 'cover-lilac',
+
+    resource_type: course.resource_type || 'book',
+    progress_unit: course.progress_unit || 'pages',
+    current_position: Number(course.current_position) || 0,
+    total_units: course.total_units ?? '',
+    current_duration_minutes: Math.floor(
+      (Number(course.current_duration_seconds) || 0) / 60
+    ),
+    total_duration_minutes: course.total_duration_seconds
+      ? Math.ceil(course.total_duration_seconds / 60)
+      : '',
+    tracking_mode: course.tracking_mode || 'manual',
+    resource_url: course.resource_url || ''
+  });
+
+  setShowCourseForm(true);
+};
+
+  const submitCourse = async (e) => {
+  e.preventDefault();
+
+  if (!user?.id) {
+    notify('Please log in to manage your reading shelf.');
+    return;
+  }
+
+  if (!courseForm.title.trim()) {
+    notify('Please enter a resource title.');
+    return;
+  }
+
+  setCoursesSaving(true);
+
+  try {
+    const resourceType = courseForm.resource_type || 'book';
+
+    const currentPosition = Math.max(
+      0,
+      Number(courseForm.current_position) || 0
+    );
+
+    const totalUnits =
+      courseForm.total_units !== ''
+        ? Math.max(0, Number(courseForm.total_units) || 0)
+        : null;
+
+    const currentDurationSeconds = Math.max(
+      0,
+      (Number(courseForm.current_duration_minutes) || 0) * 60
+    );
+
+    const totalDurationSeconds =
+      courseForm.total_duration_minutes !== ''
+        ? Math.max(
+            0,
+            (Number(courseForm.total_duration_minutes) || 0) * 60
+          )
+        : null;
+
+    const courseData = {
+      title: courseForm.title.trim(),
+      author: courseForm.author.trim(),
+      chapter: courseForm.chapter.trim() || 'Not started',
+      color: courseForm.color,
+
+      resource_type: resourceType,
+      progress_unit: courseForm.progress_unit,
+      current_position: currentPosition,
+      total_units: totalUnits,
+
+      current_duration_seconds: currentDurationSeconds,
+      total_duration_seconds: totalDurationSeconds,
+
+      tracking_mode: courseForm.tracking_mode,
+      resource_url: courseForm.resource_url.trim() || null
+    };
+
+    if (editingCourse) {
+      const { data, error } = await supabase
+        .from('courses')
+        .update({
+          ...courseData,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', editingCourse.id)
+        .eq('user_id', user.id)
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      setCourses(previous =>
+        previous.map(course =>
+          course.id === data.id ? data : course
+        )
+      );
+
+      notify('Your reading resource has been updated.');
+    } else {
+      const { data, error } = await supabase
+        .from('courses')
+        .insert({
+          user_id: user.id,
+          ...courseData
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      setCourses(previous => [data, ...previous]);
+
+      notify('Added to your reading shelf.');
+    }
+
+    setShowCourseForm(false);
     setEditingCourse(null);
+
     setCourseForm({
       title: '',
       author: '',
       chapter: '',
       progress: 0,
-      color: 'cover-lilac'
+      color: 'cover-lilac',
+      resource_type: 'book',
+      progress_unit: 'pages',
+      current_position: 0,
+      total_units: '',
+      current_duration_minutes: 0,
+      total_duration_minutes: '',
+      tracking_mode: 'manual',
+      resource_url: ''
     });
-    setShowAdd(false);
-    setShowCourseForm(true);
-  };
 
-  const handleEditCourse = (course) => {
-    setEditingCourse(course);
-    setCourseForm({
-      title: course.title || '',
-      author: course.author || '',
-      chapter: course.chapter || '',
-      progress: course.progress ?? 0,
-      color: course.color || 'cover-lilac'
-    });
-    setShowCourseForm(true);
-  };
-
-  const submitCourse = async (e) => {
-    e.preventDefault();
-
-    if (!user?.id) {
-      notify('Please log in to manage your reading shelf.');
-      return;
-    }
-
-    if (!courseForm.title.trim()) {
-      notify('Please enter a book or course title.');
-      return;
-    }
-
-    setCoursesSaving(true);
-
-    try {
-      const progress = Math.min(
-        100,
-        Math.max(0, Number(courseForm.progress) || 0)
-      );
-
-      const courseData = {
-        title: courseForm.title.trim(),
-        author: courseForm.author.trim(),
-        chapter: courseForm.chapter.trim() || 'Not started',
-        progress,
-        color: courseForm.color
-      };
-
-      if (editingCourse) {
-        const { data, error } = await supabase
-          .from('courses')
-          .update({
-            ...courseData,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', editingCourse.id)
-          .eq('user_id', user.id)
-          .select()
-          .single();
-
-        if (error) throw error;
-
-        setCourses(previous => previous.map(course =>
-          course.id === data.id ? data : course
-        ));
-
-        notify('Your reading shelf has been updated.');
-      } else {
-        const { data, error } = await supabase
-          .from('courses')
-          .insert({ user_id: user.id, ...courseData })
-          .select()
-          .single();
-
-        if (error) throw error;
-
-        setCourses(previous => [data, ...previous]);
-        notify('Added to your reading shelf.');
-      }
-
-      setShowCourseForm(false);
-      setEditingCourse(null);
-
-      setCourseForm({
-        title: '',
-        author: '',
-        chapter: '',
-        progress: 0,
-        color: 'cover-lilac'
-      });
-    } catch (error) {
-      console.error('Error saving course:', error);
-      notify(error.message || 'Unable to save this course.');
-    } finally {
-      setCoursesSaving(false);
-    }
-  };
+  } catch (error) {
+    console.error('Error saving course:', error);
+    notify(error.message || 'Unable to save this resource.');
+  } finally {
+    setCoursesSaving(false);
+  }
+};
 
   const handleProgressChange = async (course, value) => {
-    const progress = Math.min(
-      100,
-      Math.max(0, Number(value) || 0)
+  const position = Math.max(0, Number(value) || 0);
+
+  const isMedia = ['audio', 'video'].includes(course.resource_type);
+
+  const total = isMedia
+    ? Number(course.total_duration_seconds)
+    : Number(course.total_units);
+
+  if (!total || total <= 0) {
+    notify(
+      isMedia
+        ? 'Please add the total duration before updating progress.'
+        : 'Please add the total pages, chapters or sections before updating progress.'
+    );
+    return;
+  }
+
+    if ((isMedia ? position * 60 : position) > total) {
+    notify('Your current position cannot exceed the total.');
+    return;
+  }
+
+  try {
+    const updateData = isMedia
+      ? { current_duration_seconds: Math.round(position * 60) }
+      : { current_position: position };
+
+    const { data, error } = await supabase
+      .from('courses')
+      .update({
+        ...updateData,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', course.id)
+      .eq('user_id', user.id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    setCourses(previous =>
+      previous.map(item =>
+        item.id === course.id ? data : item
+      )
     );
 
-    setCourses(previous => previous.map(item =>
-      item.id === course.id ? { ...item, progress } : item
-    ));
+    notify(
+      Number(data.progress) === 100
+        ? 'Congratulations! You completed this resource.'
+        : 'Your reading position has been saved.'
+    );
 
-    try {
-      const { error } = await supabase
-        .from('courses')
-        .update({
-          progress,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', course.id)
-        .eq('user_id', user.id);
+  } catch (error) {
+    console.error('Progress update failed:', error);
+    notify(error.message || 'Unable to update your reading position.');
+  }
+};
 
-      if (error) throw error;
-
-      notify(
-        progress === 100
-          ? 'Congratulations! Course completed.'
-          : 'Reading progress saved.'
-      );
-    } catch (error) {
-      console.error('Progress update failed:', error);
-
-      setCourses(previous => previous.map(item =>
-        item.id === course.id
-          ? { ...item, progress: course.progress }
-          : item
-      ));
-
-      notify('Unable to update reading progress.');
-    }
-  };
-
-  const handleDeleteCourse = async (course) => {
+   const handleDeleteCourse = async (course) => {
     const confirmed = window.confirm(
-      `Are you sure you want to remove "${course.title}" from your shelf?`
+      `Are you sure you want to delete "${course.title}"? This cannot be undone.`
     );
 
     if (!confirmed) return;
@@ -1306,14 +1461,15 @@ setOutgoingRequests(enrichedOutgoing);
       if (error) throw error;
 
       setCourses(previous => previous.filter(item => item.id !== course.id));
-      notify('Removed from your reading shelf.');
+      notify('Resource deleted successfully.');
     } catch (error) {
       console.error('Error deleting course:', error);
-      notify(error.message || 'Unable to delete this course.');
+      notify(error.message || 'Unable to delete this resource.');
     }
   };
-
-  const openNewMaterial = () => {
+  
+  
+    const openNewMaterial = () => {
     setEditingMaterial(null);
     setMaterialForm(emptyMaterialForm);
     setShowAdd(false);
@@ -1348,11 +1504,11 @@ setOutgoingRequests(enrichedOutgoing);
 
     try {
       const materialData = {
-        title: materialForm.title.trim(),
-        type: materialForm.type,
-        description: materialForm.description.trim(),
-        url: materialForm.url.trim()
-      };
+  title: materialForm.title.trim(),
+  type: materialForm.type,
+  description: materialForm.description.trim(),
+  url: materialForm.url.trim()
+};
 
       if (editingMaterial) {
         const { data, error } = await supabase
@@ -1368,21 +1524,21 @@ setOutgoingRequests(enrichedOutgoing);
 
         if (error) throw error;
 
-        setMaterials(previous => previous.map(material =>
+                setMaterials(previous => previous.map(material =>
           material.id === data.id ? data : material
         ));
 
-              } else {
+        notify('Resource updated successfully.');
+      } else {
+        
         const { data, error } = await supabase
           .from('materials')
           .insert({
             user_id: user.id,
-            reading_item_id: materialData.reading_item_id,
             title: materialData.title,
             description: materialData.description || '',
-            resource_type: materialData.resource_type || 'pdf',
             url: materialData.url,
-            storage_path: materialData.storage_path || null
+            
           })
           .select()
           .single();
@@ -1554,27 +1710,25 @@ setOutgoingRequests(enrichedOutgoing);
             <ChevronRight size={16} />
           </button>
 
-          <div className="profile-mini">
+         <button
+  type="button"
+  className="profile-mini"
+  onClick={() => setActive('me')}
+  title="View your profile"
+  style={{
+    width: '100%',
+    border: 'none',
+    cursor: 'pointer',
+    textAlign: 'left',
+    color: 'inherit'
+  }}
+>
   <div className="avatar avatar-you">
-    {myProfile?.avatar_id ? (
-      <img
-        src={{
-          'corporate-male': corporateMaleAvatar,
-          'corporate-female': corporateFemaleAvatar,
-          'casual-male': casualMaleAvatar,
-          'casual-female': casualFemaleAvatar
-        }[myProfile.avatar_id]}
-        alt={`${displayName}'s avatar`}
-        style={{
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover',
-          borderRadius: '50%'
-        }}
-      />
-    ) : (
-      avatarLetter
-    )}
+    <ProfileAvatar
+      avatarId={myProfile?.avatar_id}
+      fallback={avatarLetter}
+      alt={`${displayName}'s avatar`}
+    />
   </div>
 
   <div>
@@ -1583,35 +1737,9 @@ setOutgoingRequests(enrichedOutgoing);
   </div>
 
   <MoreHorizontal size={18} />
-</div>
+</button>
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            aria-label="Log out of READMATE"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-start',
-              gap: '12px',
-              width: '100%',
-              padding: '12px 14px',
-              marginTop: '10px',
-              border: '1px solid rgba(150, 120, 180, 0.16)',
-              borderRadius: '12px',
-              background: 'rgba(255, 255, 255, 0.55)',
-              color: '#806b91',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: loggingOut ? 'wait' : 'pointer',
-              opacity: loggingOut ? 0.6 : 1,
-              transition: 'all 0.2s ease'
-            }}
-          >
-            <LogOut size={17} />
-            <span>{loggingOut ? 'Logging out...' : 'Log out'}</span>
-          </button>
+          
         </div>
       </aside>
 
@@ -1641,8 +1769,13 @@ setOutgoingRequests(enrichedOutgoing);
             </button>
 
                        {/* NOTIFICATIONS */}
-            <div style={{ position: 'relative' }}>
-              <button
+<div
+  ref={notificationRef}
+  style={{
+    position: 'relative',
+    zIndex: showNotifications ? 10000 : 1
+  }}
+>              <button
                 className="icon-button notification"
                 aria-label="Notifications"
                 onClick={() => setShowNotifications(prev => !prev)}
@@ -1976,7 +2109,24 @@ setOutgoingRequests(enrichedOutgoing);
               )}
             </div>
 
-            <div className="top-avatar">{avatarLetter}</div>
+           <button
+  type="button"
+  className="top-avatar"
+  onClick={() => setActive('me')}
+  title="View your profile"
+  style={{
+    border: 'none',
+    padding: 0,
+    cursor: 'pointer',
+    background: 'transparent'
+  }}
+>
+  <ProfileAvatar
+    avatarId={myProfile?.avatar_id}
+    fallback={avatarLetter}
+    alt={`${displayName}'s avatar`}
+  />
+</button>
           </div>
         </header>
 
@@ -2102,17 +2252,24 @@ setOutgoingRequests(enrichedOutgoing);
 
               {active === 'messages' && (
                 <MessagesPage
-                  buddy={connectedBuddy?.profile || null}
-                  userId={user.id}
-                  messages={messages}
-                  loading={messagesLoading}
-                  sending={messageSending}
-                  messageText={messageText}
-                  setMessageText={setMessageText}
-                  onSend={sendMessage}
-                  onConnect={() => setActive('connect')}
-                />
-              )}
+  buddy={
+    connectedBuddies.find(
+      item => item.profile?.id === selectedBuddyId
+    )?.profile || connectedBuddy?.profile || null
+  }
+  buddies={connectedBuddies}
+  selectedBuddyId={selectedBuddyId}
+  onSelectBuddy={setSelectedBuddyId}
+  userId={user.id}
+  messages={messages}
+  loading={messagesLoading}
+  sending={messageSending}
+  messageText={messageText}
+  setMessageText={setMessageText}
+      onSend={sendMessage}
+    onConnect={() => setActive('connect')}
+  />
+)}
 
               {active === 'me' && (
                 <ProfilePage
@@ -2335,18 +2492,133 @@ setOutgoingRequests(enrichedOutgoing);
               </label>
 
               <label>
-                Reading progress: {courseForm.progress}%
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={courseForm.progress}
-                  onChange={e => setCourseForm({
-                    ...courseForm,
-                    progress: Number(e.target.value)
-                  })}
-                />
-              </label>
+  Resource type
+  <select
+    value={courseForm.resource_type}
+    onChange={e => {
+      const type = e.target.value;
+
+      setCourseForm({
+        ...courseForm,
+        resource_type: type,
+        progress_unit:
+          type === 'article' ? 'sections' : 'pages'
+      });
+    }}
+  >
+    <option value="book">Book</option>
+    <option value="course">Course</option>
+    <option value="article">Article</option>
+    <option value="audio">Audio / Audiobook</option>
+    <option value="video">Video / Lecture</option>
+  </select>
+</label>
+
+{(courseForm.resource_type === 'audio' ||
+  courseForm.resource_type === 'video') ? (
+  <>
+    <label>
+      Total duration (minutes)
+      <input
+        type="number"
+        min="1"
+        placeholder="e.g. 120"
+        value={courseForm.total_duration_minutes}
+        onChange={e => setCourseForm({
+          ...courseForm,
+          total_duration_minutes: e.target.value
+        })}
+      />
+    </label>
+
+    <label>
+      Current playback position (minutes)
+      <input
+        type="number"
+        min="0"
+        placeholder="e.g. 25"
+        value={courseForm.current_duration_minutes}
+        onChange={e => setCourseForm({
+          ...courseForm,
+          current_duration_minutes: e.target.value
+        })}
+      />
+    </label>
+  </>
+) : (
+  <>
+    <label>
+      Progress unit
+      <select
+        value={courseForm.progress_unit}
+        onChange={e => setCourseForm({
+          ...courseForm,
+          progress_unit: e.target.value
+        })}
+      >
+        <option value="pages">Pages</option>
+        <option value="chapters">Chapters</option>
+        <option value="sections">Sections</option>
+        <option value="lessons">Lessons</option>
+      </select>
+    </label>
+
+    <label>
+      Total {courseForm.progress_unit}
+      <input
+        type="number"
+        min="1"
+        placeholder={`e.g. 200`}
+        value={courseForm.total_units}
+        onChange={e => setCourseForm({
+          ...courseForm,
+          total_units: e.target.value
+        })}
+      />
+    </label>
+
+    <label>
+      Current {courseForm.progress_unit}
+      <input
+        type="number"
+        min="0"
+        placeholder={`e.g. 25`}
+        value={courseForm.current_position}
+        onChange={e => setCourseForm({
+          ...courseForm,
+          current_position: e.target.value
+        })}
+      />
+    </label>
+  </>
+)}
+
+<label>
+  Resource URL (optional)
+  <input
+    type="url"
+    placeholder="https://..."
+    value={courseForm.resource_url}
+    onChange={e => setCourseForm({
+      ...courseForm,
+      resource_url: e.target.value
+    })}
+  />
+</label>
+
+<label>
+  Tracking method
+  <select
+    value={courseForm.tracking_mode}
+    onChange={e => setCourseForm({
+      ...courseForm,
+      tracking_mode: e.target.value
+    })}
+  >
+    <option value="manual">Manual check-in</option>
+    <option value="automatic">Automatic in READMATE</option>
+  </select>
+</label>
 
               <label>
                 Cover style
@@ -4187,9 +4459,10 @@ function ConnectPage({
 }
 
 
+
 // COURSES
 function CoursesPage({
-  courses,
+  courses = [],
   coursesLoading,
   notify,
   onAdd,
@@ -4228,6 +4501,15 @@ function CoursesPage({
         <div className="course-grid">
           {courses.map(c => {
             const progress = Number(c.progress) || 0;
+            const isMedia = ['audio', 'video'].includes(c.resource_type);
+
+            const currentPosition = isMedia
+              ? (Number(c.current_duration_seconds) || 0) / 60
+              : Number(c.current_position) || 0;
+
+            const totalPosition = isMedia
+              ? (Number(c.total_duration_seconds) || 0) / 60
+              : Number(c.total_units) || 0;
 
             const initials = (c.title || '')
               .split(' ')
@@ -4245,7 +4527,7 @@ function CoursesPage({
 
                   <button
                     type="button"
-                    title="Edit book"
+                    title="Edit resource"
                     onClick={() => onEdit(c)}
                   >
                     <Pencil size={16} />
@@ -4280,47 +4562,53 @@ function CoursesPage({
                     {c.chapter || 'Not started'}
                   </div>
 
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    marginTop: '16px',
-                    flexWrap: 'wrap'
-                  }}>
-                    <label style={{
-                      fontSize: '12px',
-                      color: '#806b91',
-                      fontWeight: 600
-                    }}>
-                      Progress
+                  <div className="progress-input-row">
+                    <label>
+                      {isMedia
+                        ? 'Minutes completed'
+                        : `Current ${c.progress_unit || 'pages'}`}
                     </label>
 
-                    <select
-                      value={progress}
-                      onChange={e => onProgressChange(c, e.target.value)}
-                      aria-label={`Update progress for ${c.title}`}
-                      style={{
-                        flex: 1,
-                        minWidth: '90px',
-                        padding: '8px',
-                        borderRadius: '9px',
-                        border: '1px solid rgba(150, 120, 180, 0.2)',
-                        background: '#fff',
-                        color: '#51415f',
-                        fontSize: '12px'
-                      }}
-                    >
-                      {[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(value => (
-                        <option key={value} value={value}>
-                          {value}%
-                        </option>
-                      ))}
-                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      max={totalPosition || undefined}
+                      step={isMedia ? '0.5' : '1'}
+                      defaultValue={currentPosition}
+                      key={`${c.id}-${currentPosition}`}
+                      placeholder="0"
+                      onBlur={e => {
+                        const value = Number(e.target.value);
 
+                        if (
+                          Number.isFinite(value) &&
+                          value >= 0 &&
+                          value !== currentPosition
+                        ) {
+                          onProgressChange(c, value);
+                        }
+                      }}
+                    />
+
+                    <span>
+                      / {totalPosition || '—'}{' '}
+                      {isMedia ? 'min' : c.progress_unit || 'pages'}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'flex-end',
+                      alignItems: 'center',
+                      gap: '8px',
+                      marginTop: '12px'
+                    }}
+                  >
                     <button
                       type="button"
                       className="dots-button"
-                      title="Edit course"
+                      title="Edit resource"
                       onClick={() => onEdit(c)}
                     >
                       <Pencil size={15} />
@@ -4329,7 +4617,7 @@ function CoursesPage({
                     <button
                       type="button"
                       className="dots-button"
-                      title="Delete course"
+                      title="Delete resource"
                       onClick={() => onDelete(c)}
                       style={{ color: '#c47c83' }}
                     >
@@ -4345,7 +4633,6 @@ function CoursesPage({
 
       <div className="soft-banner">
         <Sparkles />
-
         <div>
           <b>Learning is a lifelong collection of little moments.</b>
           <p>
@@ -4379,7 +4666,7 @@ function MaterialsPage({
     );
   });
 
-  const getMaterialIcon = (type) => {
+  const getMaterialIcon = type => {
     switch (type) {
       case 'PDF':
         return FileText;
@@ -4394,7 +4681,7 @@ function MaterialsPage({
     }
   };
 
-  const getMaterialColor = (type) => {
+  const getMaterialColor = type => {
     switch (type) {
       case 'PDF':
         return 'peach';
@@ -4415,7 +4702,8 @@ function MaterialsPage({
         <div>
           <h2>A shelf beyond the books.</h2>
           <p>
-            {materials.length} saved {materials.length === 1 ? 'resource' : 'resources'} to deepen your learning.
+            {materials.length} saved{' '}
+            {materials.length === 1 ? 'resource' : 'resources'} to deepen your learning.
           </p>
         </div>
 
@@ -4426,7 +4714,6 @@ function MaterialsPage({
 
       <div className="search-box">
         <Search size={17} />
-
         <input
           placeholder="Search your saved materials..."
           value={search}
@@ -4483,11 +4770,13 @@ function MaterialsPage({
                   {material.type || 'Other'}
                 </span>
 
-                <div style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px'
-                }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px'
+                  }}
+                >
                   <button
                     type="button"
                     className="icon-button"
@@ -4527,7 +4816,6 @@ function MaterialsPage({
 
       <div className="soft-banner">
         <Bookmark />
-
         <div>
           <b>Your personal knowledge library.</b>
           <p>
